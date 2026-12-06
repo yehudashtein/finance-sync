@@ -29,8 +29,12 @@ const COMPANIES = {
     missing: 'Set MAX_USERNAME and MAX_PASSWORD in .env',
   },
   isracard: {
-    factory: createScraper,
-    companyId: CompanyTypes.isracard,
+    // Isracard sits behind a Cloudflare bot challenge (the official Puppeteer
+    // Chrome scraper gets a 403 "security verification" page). The @sergienko4
+    // Camoufox fork (same one used for Pepper) ships an Isracard pipeline that
+    // clears Cloudflare; its login takes the identical id/card6Digits/password.
+    factory: createPepperScraper,
+    companyId: 'isracard',  // isb-pepper CompanyTypes.Isracard
     accountType: 'credit_card',
     institution: 'Isracard',
     credentials: () => (env.ISRACARD_ID && env.ISRACARD_CARD6 && env.ISRACARD_PASSWORD)
