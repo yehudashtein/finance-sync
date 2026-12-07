@@ -41,6 +41,15 @@ const COMPANIES = {
       ? { id: env.ISRACARD_ID, card6Digits: env.ISRACARD_CARD6, password: env.ISRACARD_PASSWORD }
       : null,
     missing: 'Set ISRACARD_ID, ISRACARD_CARD6 (6 digits) and ISRACARD_PASSWORD in .env',
+    // The fork reports card charges as positive amounts and pads the merchant
+    // name; the rest of the pipeline expects debits negative (as the official
+    // library produced) and clean descriptions.
+    normalizeTxn: (t) => ({
+      ...t,
+      chargedAmount: typeof t.chargedAmount === 'number' ? -t.chargedAmount : t.chargedAmount,
+      originalAmount: typeof t.originalAmount === 'number' ? -t.originalAmount : t.originalAmount,
+      description: typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim() : t.description,
+    }),
   },
   onezero: {
     factory: createOneZeroScraper,
@@ -132,7 +141,7 @@ const out = {
     accountNumber: String(a.accountNumber),
     balance: a.balance ?? null,
     currency: a.currency ?? 'ILS',
-    txns: a.txns.map((t) => ({
+    txns: a.txns.map(company.normalizeTxn ?? ((t) => t)).map((t) => ({
       ...t,
       date: ilDate(t.date),
       processedDate: ilDate(t.processedDate),

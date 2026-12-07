@@ -1,3 +1,66 @@
+diff --git a/src/Scrapers/Pipeline/Banks/Isracard/scrape/IsracardShapeExtract.ts b/src/Scrapers/Pipeline/Banks/Isracard/scrape/IsracardShapeExtract.ts
+index b496bd1..0166f39 100644
+--- a/src/Scrapers/Pipeline/Banks/Isracard/scrape/IsracardShapeExtract.ts
++++ b/src/Scrapers/Pipeline/Banks/Isracard/scrape/IsracardShapeExtract.ts
+@@ -22,8 +22,12 @@ interface IApprovals {
+ interface IVouchers {
+   readonly israelAbroadVouchersList?: readonly IsracardTxn[];
+ }
++interface IOutOfStatementGroup {
++  readonly immediateVouchersCurrencyDate?: readonly IsracardTxn[] | null;
++}
+ interface IIsraelAbroadVouchers {
+   readonly vouchers?: IVouchers | null;
++  readonly outOfStatementChargeDateVouchers?: readonly IOutOfStatementGroup[] | null;
+ }
+ interface ITxnsData {
+   readonly approvals?: IApprovals | null;
+@@ -53,7 +57,34 @@ function voucherRows(data: ITxnsData): readonly IsracardTxn[] {
+ }
+ 
+ /**
+- * Merge both transaction containers from one GetTransactionsList response
++ * Immediate-debit rows charged outside the monthly statement
++ * (data.israelAbroadVouchers.outOfStatementChargeDateVouchers[]
++ * .immediateVouchersCurrencyDate[]). Cards whose charges are debited
++ * immediately (e.g. foreign-currency direct debits) carry ALL their rows
++ * here while israelAbroadVouchersList stays empty.
++ * @param data - Unwrapped response data.
++ * @returns Immediate-debit rows (empty when absent).
++ */
++function immediateRows(data: ITxnsData): readonly IsracardTxn[] {
++  const groups = data.israelAbroadVouchers?.outOfStatementChargeDateVouchers ?? [];
++  return groups.flatMap((g): readonly IsracardTxn[] => g.immediateVouchersCurrencyDate ?? []);
++}
++
++/**
++ * Prefer the ISO currency code. Rows carry both `originalCurrency` (a
++ * numeric Isracard catalog code, e.g. 19) and `originalCurrencyIso`
++ * ("USD"); the generic mapper picks the first alias it finds, so the
++ * numeric code would leak out as the currency.
++ * @param row - Raw transaction row.
++ * @returns Row whose `originalCurrency` is the ISO code when known.
++ */
++function withIsoCurrency(row: IsracardTxn): IsracardTxn {
++  const iso = row.originalCurrencyIso;
++  return typeof iso === 'string' && iso !== '' ? { ...row, originalCurrency: iso } : row;
++}
++
++/**
++ * Merge the transaction containers from one GetTransactionsList response
+  * into a single row list. Tolerates a null/absent data block.
+  * @param body - Raw GetTransactionsList response body.
+  * @returns Merged transaction rows.
+@@ -63,7 +94,8 @@ export function mergeIsracardRows(body: object): readonly object[] {
+   if (!data) return [];
+   const approved = approvedRows(data);
+   const vouchers = voucherRows(data);
+-  return [...approved, ...vouchers];
++  const immediate = immediateRows(data);
++  return [...approved, ...vouchers, ...immediate].map(withIsoCurrency);
+ }
+ 
+ export default mergeIsracardRows;
 diff --git a/src/Scrapers/Pipeline/Banks/Pepper/graphql/PepperQueries.ts b/src/Scrapers/Pipeline/Banks/Pepper/graphql/PepperQueries.ts
 index f381113..4dd6887 100644
 --- a/src/Scrapers/Pipeline/Banks/Pepper/graphql/PepperQueries.ts
